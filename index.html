@@ -1,0 +1,935 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dobutsu Shogi Calculator — Ocean &amp; Crown Edition</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <h1>
+      <span>Dobutsu Shogi Calculator</span>
+      <span class="badge">Ocean &amp; Crown Edition</span>
+    </h1>
+    <div style="display:flex; align-items:center; gap:10px;">
+      <span id="engineBadge" class="badge warn">Initializing Engine...</span>
+      <button id="retryFfishBtn" title="Attempt to load Fairy-Stockfish WASM">Load Fairy-Stockfish</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Board + Eval Bar -->
+    <div class="board-section">
+      <div class="eval-bar-wrap" title="Evaluation (Player/Blue vs Enemy/Red)">
+        <div id="evalBarFill" class="eval-bar-fill"></div>
+        <div id="evalBarLabel" class="eval-bar-label">0.0</div>
+      </div>
+
+      <div class="board-column">
+        <!-- Top Reserve Tray -->
+        <div id="topHandTray" class="hand-tray">
+          <span id="topHandLabel" class="hand-label">Enemy (Red)</span>
+          <div id="topHandPieces" class="hand-pieces"></div>
+        </div>
+
+        <!-- Dynamic 3x4 or 4x4 Board -->
+        <div class="board-wrapper">
+          <div id="board" class="board"></div>
+          <svg id="arrowOverlay" class="arrow-overlay" viewBox="0 0 400 300" preserveAspectRatio="none">
+            <defs>
+              <marker id="arrowhead-1" markerWidth="6" markerHeight="6" refX="4.5" refY="3" orient="auto">
+                <polygon points="0 0, 6 3, 0 6" fill="rgba(34, 197, 94, 0.85)" />
+              </marker>
+              <marker id="arrowhead-2" markerWidth="6" markerHeight="6" refX="4.5" refY="3" orient="auto">
+                <polygon points="0 0, 6 3, 0 6" fill="rgba(56, 189, 248, 0.55)" />
+              </marker>
+            </defs>
+          </svg>
+        </div>
+
+        <!-- Bottom Reserve Tray -->
+        <div id="bottomHandTray" class="hand-tray">
+          <span id="bottomHandLabel" class="hand-label">Player (Blue)</span>
+          <div id="bottomHandPieces" class="hand-pieces"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Calculator & Controls Sidebar -->
+    <div class="sidebar">
+      <div class="card">
+        <h2>
+          <span>Position &amp; Engine</span>
+          <label class="toggle">
+            <input type="checkbox" id="autoAnalyzeToggle" checked />
+            Auto-Analyze
+          </label>
+        </h2>
+
+        <div id="statusBanner" class="status-banner">
+          <span id="turnText">Player (Blue) to move</span>
+          <span id="evalText">0.00</span>
+        </div>
+
+        <div class="btn-row">
+          <button id="analyzeBtn" class="primary">Calculate</button>
+          <button id="playBestBtn">Play Best Move</button>
+          <button id="undoBtn">Undo</button>
+          <button id="redoBtn">Redo</button>
+        </div>
+
+        <div class="depth-row">
+          <div class="depth-progress-track">
+            <div id="depthProgressFill" class="depth-progress-fill"></div>
+          </div>
+          <span id="depthLabel">Depth 0</span>
+        </div>
+
+        <div id="pvList" class="pv-list"></div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>Board &amp; Mode</span>
+          <div class="btn-row">
+            <button id="size3x4Btn" class="active">3×4</button>
+            <button id="size4x4Btn">4×4</button>
+          </div>
+        </h2>
+
+        <div class="btn-row" style="margin-bottom:10px;">
+          <button id="modePlayBtn" class="active">Play / Analyze</button>
+          <button id="modeEditBtn">Edit Board</button>
+          <button id="rotateBtn">Rotate 90° (90°)</button>
+          <button id="resetGameBtn">Reset Game</button>
+        </div>
+
+        <div id="editControls" style="display:none; border-top:1px solid var(--border); padding-top:10px;">
+          <div style="font-size:0.78rem; color:var(--muted); margin-bottom:6px;">
+            Drag pieces onto the <strong>board</strong> or into either player's <strong>reserve tray</strong>. Drag onto <strong>✕</strong> to delete:
+          </div>
+          <div id="paletteGrid" class="palette-grid"></div>
+
+          <div class="btn-row" style="margin-bottom:10px;">
+            <button id="editTurnWBtn" class="active" style="border-color:var(--player-blue);">Turn: Player (Blue)</button>
+            <button id="editTurnBBtn" style="border-color:var(--enemy-red);">Turn: Enemy (Red)</button>
+          </div>
+
+          <div style="font-size:0.78rem; color:var(--muted); margin-bottom:6px;">
+            Quick Add to Reserve:
+          </div>
+          <div class="btn-row" style="margin-bottom:10px;">
+            <button onclick="addHandPiece('w','G')">+Blue Dolphin</button>
+            <button onclick="addHandPiece('w','E')">+Blue Whale</button>
+            <button onclick="addHandPiece('w','C')">+Blue Turtle</button>
+            <button onclick="addHandPiece('b','G')">+Red Dolphin</button>
+            <button onclick="addHandPiece('b','E')">+Red Whale</button>
+            <button onclick="addHandPiece('b','C')">+Red Turtle</button>
+          </div>
+
+          <div class="btn-row">
+            <button id="clearBoardBtn">Clear Board</button>
+            <button id="resetStartBtn">Start Position</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>FEN Position</h2>
+        <input id="fenInput" class="fen-box" type="text" value="gle/1c1/1C1/ELG[-] w 0 1" />
+        <div class="btn-row">
+          <button id="loadFenBtn">Load FEN</button>
+          <button id="copyFenBtn">Copy FEN</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Piece Legend (Blue = Player, Red = Enemy)</h2>
+        <div class="legend-grid" id="legendGrid"></div>
+      </div>
+    </div>
+  </main>
+
+  <script src="calculator.js"></script>
+  <script>
+    // =========================================================================
+    // UI STATE, ROTATION, DRAG-AND-DROP & RENDERING
+    // =========================================================================
+    let gameState = parseFen(START_FEN_3X4);
+    let history = [];
+    let redoStack = [];
+    let rotation = 90; // Default horizontal: Player (Blue) on Left, Enemy (Red) on Right
+    let editMode = false;
+    let editPaletteSelection = { color: 'w', type: 'C' };
+    let selectedSquare = null;
+    let selectedHand = null;
+    let lastMove = null;
+    let currentPVs = [];
+    let dragPayload = null;
+
+    function getPieceRotation(color) {
+      return (color === 'b' ? rotation + 180 : rotation) % 360;
+    }
+
+    function getTrayColor(isTop) {
+      const flipped180 = (rotation === 180 || rotation === 270);
+      return isTop ? (flipped180 ? 'w' : 'b') : (flipped180 ? 'b' : 'w');
+    }
+
+    function getVisualDimensions() {
+      const R = gameState.rows, C = gameState.cols;
+      return (rotation === 90 || rotation === 270) ? { visRows: C, visCols: R } : { visRows: R, visCols: C };
+    }
+
+    function visualToLogical(vr, vc) {
+      const R = gameState.rows, C = gameState.cols;
+      switch (rotation) {
+        case 0:   return { r: vr, c: vc };
+        case 90:  return { r: R - 1 - vc, c: vr };
+        case 180: return { r: R - 1 - vr, c: C - 1 - vc };
+        case 270: return { r: vc, c: C - 1 - vr };
+      }
+    }
+
+    function logicalToVisual(r, c) {
+      const R = gameState.rows, C = gameState.cols;
+      switch (rotation) {
+        case 0:   return { vr: r, vc: c };
+        case 90:  return { vr: c, vc: R - 1 - r };
+        case 180: return { vr: R - 1 - r, vc: C - 1 - c };
+        case 270: return { vr: C - 1 - c, vc: r };
+      }
+    }
+
+    function updateEngineBadge(errMsg = '') {
+      const badge = document.getElementById('engineBadge');
+      if (boardCols === 4) {
+        badge.textContent = 'Built-in Engine (4×4 Mode)';
+        badge.className = 'badge';
+        return;
+      }
+      if (ffishReady) {
+        badge.textContent = 'Fairy-Stockfish WASM';
+        badge.className = 'badge ok';
+        document.getElementById('retryFfishBtn').style.display = 'none';
+      } else {
+        badge.textContent = 'Built-in Alpha-Beta Engine (JS)';
+        badge.className = 'badge';
+        if (errMsg) badge.title = 'Fairy-Stockfish WASM unavailable (' + errMsg + ').';
+      }
+    }
+
+    function renderBoard() {
+      const boardEl = document.getElementById('board');
+      boardEl.innerHTML = '';
+
+      const { visRows, visCols } = getVisualDimensions();
+      const sqSize = boardCols === 4 ? 82 : 92;
+      boardEl.style.gridTemplateColumns = `repeat(${visCols}, ${sqSize}px)`;
+      boardEl.style.gridTemplateRows = `repeat(${visRows}, ${sqSize}px)`;
+
+      const svgOverlay = document.getElementById('arrowOverlay');
+      svgOverlay.setAttribute('viewBox', `0 0 ${visCols * 100} ${visRows * 100}`);
+
+      const res = getGameResult(gameState);
+      const legalMoves = (!editMode && !res.over) ? generateMoves(gameState) : [];
+
+      for (let vr = 0; vr < visRows; vr++) {
+        for (let vc = 0; vc < visCols; vc++) {
+          const { r, c } = visualToLogical(vr, vc);
+
+          const sq = document.createElement('div');
+          sq.className = 'square' + ((r + c) % 2 === 1 ? ' alt' : '');
+
+          if (lastMove && ((lastMove.fromR === r && lastMove.fromC === c) || (lastMove.toR === r && lastMove.toC === c))) {
+            sq.classList.add('last-move');
+          }
+          if (selectedSquare && selectedSquare.r === r && selectedSquare.c === c) {
+            sq.classList.add('selected');
+          }
+
+          if (vr === visRows - 1) {
+            const cf = document.createElement('span');
+            cf.className = 'coord coord-file';
+            cf.textContent = getFiles()[c];
+            sq.appendChild(cf);
+          }
+          if (vc === 0) {
+            const cr = document.createElement('span');
+            cr.className = 'coord coord-rank';
+            cr.textContent = RANKS[r];
+            sq.appendChild(cr);
+          }
+
+          const p = gameState.board[r][c];
+          if (p) {
+            const tile = document.createElement('div');
+            tile.className = 'piece-tile' + (p.color === 'b' ? ' gote' : '');
+            tile.style.transform = `rotate(${getPieceRotation(p.color)}deg)`;
+            tile.innerHTML = getPieceSVG(p.type);
+            for (const dir of PIECE_INFO[p.type].dirs) {
+              const dot = document.createElement('span');
+              dot.className = `dir-dot dir-${dir}`;
+              tile.appendChild(dot);
+            }
+
+            tile.draggable = true;
+            tile.addEventListener('dragstart', (e) => {
+              e.dataTransfer.setData('text/plain', `${r},${c}`);
+              if (editMode) {
+                dragPayload = { source: 'edit-board', r, c, piece: p };
+              } else if (p.color === gameState.turn && !res.over) {
+                dragPayload = { source: 'play-board', r, c };
+                selectedSquare = { r, c };
+                selectedHand = null;
+              } else {
+                e.preventDefault();
+              }
+            });
+            tile.addEventListener('dragend', () => { dragPayload = null; });
+
+            sq.appendChild(tile);
+          }
+
+          if (selectedSquare) {
+            const match = legalMoves.find(m => !m.drop && m.fromR === selectedSquare.r && m.fromC === selectedSquare.c && m.toR === r && m.toC === c);
+            if (match) {
+              const ind = document.createElement('div');
+              ind.className = p ? 'legal-capture' : 'legal-dot';
+              sq.appendChild(ind);
+            }
+          } else if (selectedHand) {
+            const match = legalMoves.find(m => m.drop && m.piece === selectedHand.type && m.toR === r && m.toC === c);
+            if (match) {
+              const ind = document.createElement('div');
+              ind.className = 'legal-dot';
+              sq.appendChild(ind);
+            }
+          }
+
+          sq.addEventListener('dragover', (e) => {
+            if (!dragPayload) return;
+            e.preventDefault();
+            sq.classList.add('drag-over');
+          });
+          sq.addEventListener('dragleave', () => sq.classList.remove('drag-over'));
+          sq.addEventListener('drop', (e) => {
+            e.preventDefault();
+            sq.classList.remove('drag-over');
+            handleSquareDrop(r, c);
+          });
+
+          sq.addEventListener('click', () => onSquareClick(r, c));
+          boardEl.appendChild(sq);
+        }
+      }
+
+      renderHands();
+      renderStatus(res);
+      document.getElementById('fenInput').value = toFen(gameState);
+      document.getElementById('undoBtn').disabled = history.length === 0;
+      document.getElementById('redoBtn').disabled = redoStack.length === 0;
+    }
+
+    function handleSquareDrop(r, c) {
+      if (!dragPayload) return;
+      const payload = dragPayload;
+      dragPayload = null;
+
+      if (editMode) {
+        if (payload.source === 'edit-palette') {
+          if (payload.item.eraser) {
+            gameState.board[r][c] = null;
+          } else {
+            gameState.board[r][c] = { color: payload.item.color, type: payload.item.type };
+          }
+        } else if (payload.source === 'edit-board') {
+          if (payload.r !== r || payload.c !== c) {
+            gameState.board[r][c] = payload.piece;
+            gameState.board[payload.r][payload.c] = null;
+          }
+        } else if (payload.source === 'edit-hand') {
+          if (gameState.hand[payload.color][payload.type] > 0) {
+            gameState.hand[payload.color][payload.type]--;
+            gameState.board[r][c] = { color: payload.color, type: payload.type };
+          }
+        }
+        renderBoard();
+        if (document.getElementById('autoAnalyzeToggle').checked) runAnalysis();
+        return;
+      }
+
+      if (getGameResult(gameState).over) return;
+      const legalMoves = generateMoves(gameState);
+      if (payload.source === 'play-board') {
+        const m = legalMoves.find(x => !x.drop && x.fromR === payload.r && x.fromC === payload.c && x.toR === r && x.toC === c);
+        if (m) makeUserMove(m);
+      } else if (payload.source === 'play-hand') {
+        const m = legalMoves.find(x => x.drop && x.piece === payload.type && x.toR === r && x.toC === c);
+        if (m) makeUserMove(m);
+      }
+    }
+
+    function setupHandTrayDropZones() {
+      const trays = [
+        { el: document.getElementById('topHandTray'), isTop: true },
+        { el: document.getElementById('bottomHandTray'), isTop: false }
+      ];
+
+      trays.forEach(({ el, isTop }) => {
+        el.addEventListener('dragover', (e) => {
+          if (!editMode || !dragPayload) return;
+          if (dragPayload.source === 'edit-palette' && (dragPayload.item.eraser || dragPayload.item.type === 'L')) return;
+          if (dragPayload.source === 'edit-board' && dragPayload.piece.type === 'L') return;
+          e.preventDefault();
+          el.classList.add('drag-over');
+        });
+
+        el.addEventListener('dragleave', (e) => {
+          if (!el.contains(e.relatedTarget)) {
+            el.classList.remove('drag-over');
+          }
+        });
+
+        el.addEventListener('drop', (e) => {
+          el.classList.remove('drag-over');
+          if (!editMode || !dragPayload) return;
+          e.preventDefault();
+
+          const targetColor = getTrayColor(isTop);
+          const payload = dragPayload;
+          dragPayload = null;
+
+          if (payload.source === 'edit-palette') {
+            if (payload.item.eraser || payload.item.type === 'L') return;
+            const baseType = payload.item.type === '+C' ? 'C' : payload.item.type;
+            gameState.hand[targetColor][baseType]++;
+          } else if (payload.source === 'edit-board') {
+            if (payload.piece.type === 'L') return;
+            const baseType = payload.piece.type === '+C' ? 'C' : payload.piece.type;
+            gameState.hand[targetColor][baseType]++;
+            gameState.board[payload.r][payload.c] = null;
+          } else if (payload.source === 'edit-hand') {
+            if (payload.color !== targetColor && gameState.hand[payload.color][payload.type] > 0) {
+              gameState.hand[payload.color][payload.type]--;
+              gameState.hand[targetColor][payload.type]++;
+            }
+          }
+
+          renderBoard();
+          if (document.getElementById('autoAnalyzeToggle').checked) runAnalysis();
+        });
+      });
+    }
+
+    function renderHands() {
+      const topColor = getTrayColor(true);
+      const botColor = getTrayColor(false);
+
+      document.getElementById('topHandLabel').textContent = topColor === 'b' ? 'Enemy (Red)' : 'Player (Blue)';
+      document.getElementById('bottomHandLabel').textContent = botColor === 'w' ? 'Player (Blue)' : 'Enemy (Red)';
+
+      const topTray = document.getElementById('topHandTray');
+      const botTray = document.getElementById('bottomHandTray');
+      topTray.className = 'hand-tray' + (gameState.turn === topColor ? ` active-turn-${topColor}` : '');
+      botTray.className = 'hand-tray' + (gameState.turn === botColor ? ` active-turn-${botColor}` : '');
+
+      fillHandContainer('topHandPieces', topColor);
+      fillHandContainer('bottomHandPieces', botColor);
+    }
+
+    function fillHandContainer(elId, color) {
+      const el = document.getElementById(elId);
+      el.innerHTML = '';
+      for (const t of ['G', 'E', 'C']) {
+        const cnt = gameState.hand[color][t];
+        if (cnt <= 0) continue;
+        const btn = document.createElement('button');
+        btn.className = 'hand-piece-btn' + (color === 'b' ? ' gote' : '');
+        if (selectedHand && selectedHand.color === color && selectedHand.type === t) {
+          btn.classList.add('selected');
+        }
+        const angle = getPieceRotation(color);
+        btn.innerHTML = `<div class="hand-icon-wrap" style="transform:rotate(${angle}deg)">${getPieceSVG(t)}</div>`
+                      + (cnt > 1 ? `<span class="hand-count">${cnt}</span>` : '');
+
+        btn.draggable = editMode || gameState.turn === color;
+        btn.addEventListener('dragstart', (e) => {
+          e.dataTransfer.setData('text/plain', t);
+          if (editMode) {
+            dragPayload = { source: 'edit-hand', color, type: t };
+          } else {
+            dragPayload = { source: 'play-hand', color, type: t };
+            selectedHand = { color, type: t };
+            selectedSquare = null;
+          }
+        });
+        btn.addEventListener('dragend', () => { dragPayload = null; });
+
+        btn.onclick = () => {
+          if (editMode) {
+            gameState.hand[color][t]--;
+            renderBoard();
+            if (document.getElementById('autoAnalyzeToggle').checked) runAnalysis();
+            return;
+          }
+          if (gameState.turn !== color || getGameResult(gameState).over) return;
+          selectedSquare = null;
+          selectedHand = (selectedHand && selectedHand.color === color && selectedHand.type === t) ? null : { color, type: t };
+          renderBoard();
+        };
+        el.appendChild(btn);
+      }
+    }
+
+    function renderStatus(res) {
+      const banner = document.getElementById('statusBanner');
+      const turnText = document.getElementById('turnText');
+      banner.className = 'status-banner';
+
+      if (res.over) {
+        banner.classList.add('win');
+        const winnerName = res.winner === 'w' ? 'Player (Blue)' : 'Enemy (Red)';
+        turnText.textContent = `${winnerName} wins! (${res.reason})`;
+      } else {
+        turnText.textContent = gameState.turn === 'w' ? 'Player (Blue) to move' : 'Enemy (Red) to move';
+      }
+    }
+
+    function onSquareClick(r, c) {
+      if (editMode) {
+        if (editPaletteSelection.eraser) {
+          gameState.board[r][c] = null;
+        } else {
+          const cur = gameState.board[r][c];
+          if (cur && cur.color === editPaletteSelection.color && cur.type === editPaletteSelection.type) {
+            gameState.board[r][c] = null;
+          } else {
+            gameState.board[r][c] = { color: editPaletteSelection.color, type: editPaletteSelection.type };
+          }
+        }
+        renderBoard();
+        if (document.getElementById('autoAnalyzeToggle').checked) runAnalysis();
+        return;
+      }
+
+      if (getGameResult(gameState).over) return;
+      const legalMoves = generateMoves(gameState);
+
+      if (selectedHand) {
+        const dropMove = legalMoves.find(m => m.drop && m.piece === selectedHand.type && m.toR === r && m.toC === c);
+        if (dropMove) {
+          makeUserMove(dropMove);
+          return;
+        }
+        selectedHand = null;
+      }
+
+      if (selectedSquare) {
+        const move = legalMoves.find(m => !m.drop && m.fromR === selectedSquare.r && m.fromC === selectedSquare.c && m.toR === r && m.toC === c);
+        if (move) {
+          makeUserMove(move);
+          return;
+        }
+      }
+
+      const p = gameState.board[r][c];
+      if (p && p.color === gameState.turn) {
+        selectedSquare = (selectedSquare && selectedSquare.r === r && selectedSquare.c === c) ? null : { r, c };
+      } else {
+        selectedSquare = null;
+      }
+      renderBoard();
+    }
+
+    function makeUserMove(move) {
+      history.push({ state: cloneState(gameState), lastMove });
+      redoStack = [];
+      gameState = applyMove(gameState, move);
+      lastMove = move.drop ? { fromR: -1, fromC: -1, toR: move.toR, toC: move.toC } : { fromR: move.fromR, fromC: move.fromC, toR: move.toR, toC: move.toC };
+      selectedSquare = null;
+      selectedHand = null;
+      clearArrows();
+      renderBoard();
+      if (document.getElementById('autoAnalyzeToggle').checked) runAnalysis();
+    }
+
+    async function runAnalysis() {
+      const res = getGameResult(gameState);
+      const pvList = document.getElementById('pvList');
+      const depthLabel = document.getElementById('depthLabel');
+      const depthFill = document.getElementById('depthProgressFill');
+      const analyzeBtn = document.getElementById('analyzeBtn');
+
+      if (res.over) {
+        currentPVs = [];
+        pvList.innerHTML = '';
+        clearArrows();
+        depthLabel.textContent = 'Game Over';
+        depthFill.style.width = '100%';
+        updateEvalBar(res.winner === 'w' ? 10000 : -10000, res.winner === 'w' ? 1 : -1);
+        return;
+      }
+
+      analyzeBtn.textContent = 'Thinking...';
+      depthFill.style.width = '30%';
+
+      let result;
+      if (ffishReady && boardCols === 3) {
+        result = await analyzeWithFairyStockfish(toFen(gameState), gameState.turn);
+      } else {
+        result = analyzeWithBuiltInEngine(gameState, boardCols === 4 ? 5 : 7);
+      }
+
+      analyzeBtn.textContent = 'Calculate';
+      depthFill.style.width = '100%';
+      depthLabel.textContent = `Depth ${result.depth}`;
+
+      currentPVs = result.pvs;
+      renderPVs(result.pvs);
+      drawArrows(result.pvs);
+    }
+
+    function renderPVs(pvs) {
+      const pvList = document.getElementById('pvList');
+      pvList.innerHTML = '';
+      if (pvs.length === 0) return;
+
+      const top = pvs[0];
+      updateEvalBar(top.cp, top.mate);
+
+      pvs.forEach((pv, idx) => {
+        const div = document.createElement('div');
+        div.className = 'pv-item';
+
+        const action = describeMoveAction(gameState, pv.uci);
+        const evalDesc = describeEval(pv.cp, pv.mate);
+
+        let scoreStr = '', scoreClass = '';
+        if (pv.mate !== null) {
+          scoreStr = (pv.mate > 0 ? '+' : '-') + 'M' + Math.abs(pv.mate);
+          scoreClass = pv.mate > 0 ? 'pos' : 'neg';
+        } else {
+          const val = (pv.cp / 100).toFixed(2);
+          scoreStr = (pv.cp >= 0 ? '+' : '') + val;
+          scoreClass = pv.cp >= 0 ? 'pos' : 'neg';
+        }
+
+        div.innerHTML = `
+          <span class="pv-rank">${idx + 1}</span>
+          <div class="pv-body">
+            <span class="pv-action">${action.title}</span>
+            <span class="pv-sub ${evalDesc.cls}">${evalDesc.text}</span>
+          </div>
+          <div class="pv-meta">
+            <span class="pv-score ${scoreClass}">${scoreStr}</span>
+            <span class="pv-coords">${action.coords}</span>
+          </div>
+        `;
+        div.onclick = () => playUciMove(pv.uci);
+        pvList.appendChild(div);
+      });
+    }
+
+    function updateEvalBar(cp, mate) {
+      const fill = document.getElementById('evalBarFill');
+      const label = document.getElementById('evalBarLabel');
+      const evalText = document.getElementById('evalText');
+
+      let pct = 50, display = '0.00';
+      if (mate !== null) {
+        pct = mate > 0 ? 100 : 0;
+        display = (mate > 0 ? '+' : '-') + 'M' + Math.abs(mate);
+      } else {
+        pct = 100 / (1 + Math.exp(-cp / 250));
+        display = (cp >= 0 ? '+' : '') + (cp / 100).toFixed(2);
+      }
+
+      const flipped180 = (rotation === 180 || rotation === 270);
+      fill.style.height = (flipped180 ? 100 - pct : pct) + '%';
+      label.textContent = display;
+      evalText.textContent = display;
+    }
+
+    function clearArrows() {
+      document.getElementById('arrowOverlay').querySelectorAll('line, circle').forEach(el => el.remove());
+    }
+
+    function drawArrows(pvs) {
+      clearArrows();
+      const svg = document.getElementById('arrowOverlay');
+
+      pvs.slice(0, 2).forEach((pv, idx) => {
+        const uci = pv.uci;
+        const isPrimary = idx === 0;
+        const color = isPrimary ? 'rgba(34, 197, 94, 0.85)' : 'rgba(56, 189, 248, 0.55)';
+
+        if (uci.includes('*')) {
+          const to = parseSq(uci.split('*')[1]);
+          const { vr, vc } = logicalToVisual(to.r, to.c);
+          const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          circle.setAttribute('cx', vc * 100 + 50);
+          circle.setAttribute('cy', vr * 100 + 50);
+          circle.setAttribute('r', isPrimary ? 24 : 18);
+          circle.setAttribute('fill', 'none');
+          circle.setAttribute('stroke', color);
+          circle.setAttribute('stroke-width', isPrimary ? 7 : 5);
+          svg.appendChild(circle);
+        } else {
+          const from = parseSq(uci.slice(0, 2));
+          const to = parseSq(uci.slice(2, 4));
+          const fVis = logicalToVisual(from.r, from.c);
+          const tVis = logicalToVisual(to.r, to.c);
+
+          const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+          line.setAttribute('x1', fVis.vc * 100 + 50);
+          line.setAttribute('y1', fVis.vr * 100 + 50);
+          line.setAttribute('x2', tVis.vc * 100 + 50);
+          line.setAttribute('y2', tVis.vr * 100 + 50);
+          line.setAttribute('stroke', color);
+          line.setAttribute('stroke-width', isPrimary ? 10 : 7);
+          line.setAttribute('stroke-linecap', 'round');
+          line.setAttribute('marker-end', isPrimary ? 'url(#arrowhead-1)' : 'url(#arrowhead-2)');
+          svg.appendChild(line);
+        }
+      });
+    }
+
+    function playUciMove(uci) {
+      const legal = generateMoves(gameState);
+      const m = legal.find(x => x.uci === uci);
+      if (m) makeUserMove(m);
+    }
+
+    function buildPalette() {
+      const grid = document.getElementById('paletteGrid');
+      const items = [
+        { color: 'w', type: 'L' }, { color: 'w', type: 'G' }, { color: 'w', type: 'E' },
+        { color: 'w', type: 'C' }, { color: 'w', type: '+C' }, { eraser: true },
+        { color: 'b', type: 'L' }, { color: 'b', type: 'G' }, { color: 'b', type: 'E' },
+        { color: 'b', type: 'C' }, { color: 'b', type: '+C' }
+      ];
+
+      grid.innerHTML = '';
+      items.forEach((item) => {
+        const btn = document.createElement('button');
+        btn.className = 'palette-btn';
+        if (!item.eraser) {
+          btn.classList.add(item.color === 'w' ? 'blue-outline' : 'red-outline');
+        }
+        const isSelected = editPaletteSelection.eraser ? item.eraser :
+          (!item.eraser && editPaletteSelection.color === item.color && editPaletteSelection.type === item.type);
+        if (isSelected) btn.classList.add('selected');
+
+        if (item.eraser) {
+          btn.textContent = '✕';
+          btn.title = 'Eraser (Click or drag board/reserve pieces here to delete)';
+          btn.addEventListener('dragover', (e) => {
+            if (dragPayload && (dragPayload.source === 'edit-board' || dragPayload.source === 'edit-hand')) {
+              e.preventDefault();
+              btn.classList.add('drag-over');
+            }
+          });
+          btn.addEventListener('dragleave', () => btn.classList.remove('drag-over'));
+          btn.addEventListener('drop', (e) => {
+            e.preventDefault();
+            btn.classList.remove('drag-over');
+            if (!dragPayload) return;
+            if (dragPayload.source === 'edit-board') {
+              gameState.board[dragPayload.r][dragPayload.c] = null;
+            } else if (dragPayload.source === 'edit-hand') {
+              if (gameState.hand[dragPayload.color][dragPayload.type] > 0) {
+                gameState.hand[dragPayload.color][dragPayload.type]--;
+              }
+            }
+            dragPayload = null;
+            renderBoard();
+            if (document.getElementById('autoAnalyzeToggle').checked) runAnalysis();
+          });
+        } else {
+          const angle = getPieceRotation(item.color);
+          btn.innerHTML = `<div style="width:30px;height:30px;transform:rotate(${angle}deg);">${getPieceSVG(item.type)}</div>`;
+          btn.title = `${item.color === 'w' ? 'Player (Blue)' : 'Enemy (Red)'} ${PIECE_INFO[item.type].name}`;
+        }
+
+        btn.draggable = true;
+        btn.addEventListener('dragstart', (e) => {
+          e.dataTransfer.setData('text/plain', item.eraser ? 'eraser' : item.type);
+          dragPayload = { source: 'edit-palette', item };
+        });
+        btn.addEventListener('dragend', () => { dragPayload = null; });
+
+        btn.onclick = () => {
+          grid.querySelectorAll('.palette-btn').forEach(b => b.classList.remove('selected'));
+          btn.classList.add('selected');
+          editPaletteSelection = item;
+        };
+        grid.appendChild(btn);
+      });
+    }
+
+    function buildLegend() {
+      const grid = document.getElementById('legendGrid');
+      for (const t of ['L', 'G', 'E', 'C', '+C']) {
+        const div = document.createElement('div');
+        div.className = 'legend-item';
+        div.innerHTML = `<div class="legend-icon">${getPieceSVG(t)}</div><span>${PIECE_INFO[t].name}</span>`;
+        grid.appendChild(div);
+      }
+    }
+
+    function setBoardSize(cols) {
+      boardCols = cols;
+      document.getElementById('size3x4Btn').classList.toggle('active', cols === 3);
+      document.getElementById('size4x4Btn').classList.toggle('active', cols === 4);
+      history = [];
+      redoStack = [];
+      lastMove = null;
+      selectedSquare = null;
+      selectedHand = null;
+      tt.clear();
+      gameState = parseFen(cols === 4 ? START_FEN_4X4 : START_FEN_3X4);
+      updateEngineBadge();
+      renderBoard();
+      if (document.getElementById('autoAnalyzeToggle').checked) runAnalysis();
+    }
+
+    window.addHandPiece = function(color, type) {
+      gameState.hand[color][type]++;
+      renderBoard();
+      if (document.getElementById('autoAnalyzeToggle').checked) runAnalysis();
+    };
+
+    document.getElementById('size3x4Btn').onclick = () => setBoardSize(3);
+    document.getElementById('size4x4Btn').onclick = () => setBoardSize(4);
+
+    document.getElementById('rotateBtn').onclick = () => {
+      rotation = (rotation + 90) % 360;
+      document.getElementById('rotateBtn').textContent = `Rotate 90° (${rotation}°)`;
+      buildPalette();
+      renderBoard();
+      drawArrows(currentPVs);
+    };
+
+    document.getElementById('analyzeBtn').onclick = runAnalysis;
+    document.getElementById('playBestBtn').onclick = () => {
+      if (currentPVs.length > 0) playUciMove(currentPVs[0].uci);
+    };
+
+    document.getElementById('undoBtn').onclick = () => {
+      if (history.length === 0) return;
+      redoStack.push({ state: cloneState(gameState), lastMove });
+      const prev = history.pop();
+      gameState = prev.state;
+      boardCols = gameState.cols;
+      lastMove = prev.lastMove;
+      selectedSquare = null;
+      selectedHand = null;
+      renderBoard();
+      if (document.getElementById('autoAnalyzeToggle').checked) runAnalysis();
+    };
+
+    document.getElementById('redoBtn').onclick = () => {
+      if (redoStack.length === 0) return;
+      history.push({ state: cloneState(gameState), lastMove });
+      const next = redoStack.pop();
+      gameState = next.state;
+      boardCols = gameState.cols;
+      lastMove = next.lastMove;
+      renderBoard();
+      if (document.getElementById('autoAnalyzeToggle').checked) runAnalysis();
+    };
+
+    document.getElementById('resetGameBtn').onclick = () => setBoardSize(boardCols);
+
+    document.getElementById('modePlayBtn').onclick = () => {
+      editMode = false;
+      document.getElementById('modePlayBtn').classList.add('active');
+      document.getElementById('modeEditBtn').classList.remove('active');
+      document.getElementById('editControls').style.display = 'none';
+      renderBoard();
+      if (document.getElementById('autoAnalyzeToggle').checked) runAnalysis();
+    };
+
+    document.getElementById('modeEditBtn').onclick = () => {
+      editMode = true;
+      selectedSquare = null;
+      selectedHand = null;
+      document.getElementById('modeEditBtn').classList.add('active');
+      document.getElementById('modePlayBtn').classList.remove('active');
+      document.getElementById('editControls').style.display = 'block';
+      renderBoard();
+    };
+
+    document.getElementById('editTurnWBtn').onclick = () => {
+      gameState.turn = 'w';
+      document.getElementById('editTurnWBtn').classList.add('active');
+      document.getElementById('editTurnBBtn').classList.remove('active');
+      renderBoard();
+      if (document.getElementById('autoAnalyzeToggle').checked) runAnalysis();
+    };
+
+    document.getElementById('editTurnBBtn').onclick = () => {
+      gameState.turn = 'b';
+      document.getElementById('editTurnBBtn').classList.add('active');
+      document.getElementById('editTurnWBtn').classList.remove('active');
+      renderBoard();
+      if (document.getElementById('autoAnalyzeToggle').checked) runAnalysis();
+    };
+
+    document.getElementById('clearBoardBtn').onclick = () => {
+      gameState = createEmptyState(boardCols);
+      history = [];
+      redoStack = [];
+      lastMove = null;
+      renderBoard();
+    };
+
+    document.getElementById('resetStartBtn').onclick = () => setBoardSize(boardCols);
+
+    document.getElementById('loadFenBtn').onclick = () => {
+      try {
+        const s = parseFen(document.getElementById('fenInput').value);
+        boardCols = s.cols;
+        document.getElementById('size3x4Btn').classList.toggle('active', boardCols === 3);
+        document.getElementById('size4x4Btn').classList.toggle('active', boardCols === 4);
+        gameState = s;
+        history = [];
+        redoStack = [];
+        lastMove = null;
+        updateEngineBadge();
+        renderBoard();
+        runAnalysis();
+      } catch (e) {
+        alert('Invalid Dobutsu Shogi FEN: ' + e.message);
+      }
+    };
+
+    document.getElementById('copyFenBtn').onclick = () => {
+      navigator.clipboard.writeText(toFen(gameState));
+    };
+
+    function startFairyStockfish() {
+      const badge = document.getElementById('engineBadge');
+      badge.textContent = 'Loading Fairy-Stockfish...';
+      badge.className = 'badge warn';
+      initFairyStockfish((status, errMsg) => {
+        if (status === 'ready' || status === 'fallback') {
+          updateEngineBadge(errMsg);
+          runAnalysis();
+        }
+      });
+    }
+
+    document.getElementById('retryFfishBtn').onclick = startFairyStockfish;
+
+    // Initialize
+    buildPalette();
+    buildLegend();
+    setupHandTrayDropZones();
+    renderBoard();
+    startFairyStockfish();
+  </script>
+</body>
+</html>
